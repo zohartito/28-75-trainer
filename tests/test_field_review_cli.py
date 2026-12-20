@@ -80,6 +80,20 @@ class FieldReviewCliTests(unittest.TestCase):
             self.assertEqual(summary["recommended_set"], [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
             self.assertEqual(summary["adobe_mcp_handoff"], str(handoff_path))
             self.assertFalse(summary["lightroom_completion_claim_allowed"])
+            evidence = summary["ranking_evidence"]
+            self.assertEqual(evidence["version"], "ranking_evidence_v1")
+            self.assertIn("not pixel-derived", evidence["input_provenance"])
+            self.assertEqual(len(evidence["items"]), 13)
+            for row in evidence["items"]:
+                terms = row["score"]["terms"]
+                self.assertEqual(
+                    [term["term"] for term in terms],
+                    ["status", "tone", "contrast", "highlight_clip", "shadow_clip", "orientation"],
+                )
+                self.assertTrue(all(term["input_field"] for term in terms))
+                self.assertEqual(row["score"]["total"], 7.0)
+                self.assertEqual(round(sum(term["contribution"] for term in terms), 3), row["score"]["total"])
+                self.assertEqual(row["recommended"], row["trainer_shot"] in summary["recommended_set"])
 
             handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
             self.assertEqual(handoff["status"], "planned")

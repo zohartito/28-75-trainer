@@ -6,11 +6,24 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .field_review import MAX_CLIP_PERCENT, MAX_REVIEW_CONTRAST, MAX_REVIEW_FOCAL_LENGTH_MM, build_adobe_mcp_handoff, recommended_set, require_range
+from .field_review import (
+    MAX_CLIP_PERCENT,
+    MAX_REVIEW_CONTRAST,
+    MAX_REVIEW_FOCAL_LENGTH_MM,
+    ROLE_TARGETS,
+    SCORE_BREAKDOWN_VERSION,
+    SCORE_INPUT_PROVENANCE,
+    build_adobe_mcp_handoff,
+    image_quality_breakdown,
+    recommended_set,
+    require_range,
+    shot_number,
+)
 from .reporting import validate_review_output_locations, write_text_output
 from .safeio import MAX_JSON_BYTES, MAX_REVIEW_FILES, load_json_object
 
 FIELD_REVIEW_SUMMARY_SCHEMA_VERSION = "0.1"
+RANKING_EVIDENCE_VERSION = "ranking_evidence_v1"
 
 
 def run_field_review(args: Any) -> int:
@@ -153,6 +166,34 @@ def build_field_review_summary(
         "recommended_set": recommended_shots,
         "adobe_mcp_handoff": str(adobe_mcp_out) if adobe_mcp_out else None,
         "lightroom_completion_claim_allowed": False,
+        "ranking_evidence": build_ranking_evidence(review["items"], recommended_shots),
+    }
+
+
+def build_ranking_evidence(items: list[dict[str, Any]], recommended_shots: list[int]) -> dict[str, Any]:
+    recommended = set(recommended_shots)
+    return {
+        "version": RANKING_EVIDENCE_VERSION,
+        "score_breakdown_version": SCORE_BREAKDOWN_VERSION,
+        "input_provenance": SCORE_INPUT_PROVENANCE,
+        "selection_scope": (
+            "Totals are not a global ranking. Eligible items (status ok/candidate) compete only within "
+            "their role, against that role's target count; each role pool is sorted by shot number and split "
+            "into one contiguous shot-order bucket per target slot, and the highest total in each bucket wins, "
+            "with ties broken toward the later shot."
+        ),
+        "role_targets": dict(ROLE_TARGETS),
+        "items": [
+            {
+                "trainer_shot": shot_number(item),
+                "role": item.get("role"),
+                "status": item.get("status"),
+                "eligible": item.get("role") in ROLE_TARGETS and item.get("status") in {"ok", "candidate"},
+                "recommended": shot_number(item) in recommended,
+                "score": image_quality_breakdown(item),
+            }
+            for item in items
+        ],
     }
 
 
