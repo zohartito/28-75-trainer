@@ -102,46 +102,78 @@ def shot_number(item: dict[str, Any]) -> int:
     return int(item.get("plan", {}).get("shot") or item.get("trainer_shot") or 0)
 
 
-def image_quality_score(item: dict[str, Any]) -> float:
+SCORE_BREAKDOWN_VERSION = "image_quality_breakdown_v1"
+SCORE_INPUT_PROVENANCE = (
+    "Supplied review-JSON heuristics (status, image_analysis, metadata); "
+    "not pixel-derived composition evidence."
+)
+
+
+def image_quality_breakdown(item: dict[str, Any]) -> dict[str, Any]:
+    """Explain image_quality_score as six additive terms over supplied inputs."""
+
     stats = item.get("image_analysis") or {}
     metadata = item.get("metadata") or {}
-    score = 0.0
+    terms: list[dict[str, Any]] = []
 
-    if item.get("status") == "warn":
-        score -= 8.0
-    elif item.get("status") == "ok":
-        score += 1.0
+    def term(name: str, source: str, value: Any, contribution: float) -> None:
+        terms.append(
+            {
+                "term": name,
+                "input_field": source,
+                "input_value": value,
+                "input_missing": value is None,
+                "contribution": contribution + 0.0,  # normalise -0.0 for JSON readers
+            }
+        )
+
+    status = item.get("status")
+    term("status", "status", status, -8.0 if status == "warn" else 1.0 if status == "ok" else 0.0)
 
     tone = stats.get("tone")
-    if tone == "balanced":
-        score += 5.0
-    elif tone == "flat":
-        score += 2.0
-    elif tone in {"bright", "dark"}:
-        score -= 2.0
+    tone_points = {"balanced": 5.0, "flat": 2.0, "bright": -2.0, "dark": -2.0}
+    term("tone", "image_analysis.tone", tone, tone_points.get(tone, 0.0))
 
     contrast = stats.get("contrast")
+    contrast_points = 0.0
     if contrast is not None:
         require_range(contrast, 0, MAX_REVIEW_CONTRAST, "contrast")
         if 120 <= contrast <= 220:
-            score += 2.0
+            contrast_points = 2.0
         elif contrast > 240:
-            score -= 1.0
+            contrast_points = -1.0
+    term("contrast", "image_analysis.contrast", contrast, contrast_points)
 
     highlight_clip = stats.get("highlight_clip_pct")
+    highlight_points = 0.0
     if highlight_clip is not None:
         require_range(highlight_clip, 0, MAX_CLIP_PERCENT, "highlight clip percentage")
-        score -= min(highlight_clip, 10.0) * 0.5
+        highlight_points = -(min(highlight_clip, 10.0) * 0.5)
+    term("highlight_clip", "image_analysis.highlight_clip_pct", highlight_clip, highlight_points)
 
     shadow_clip = stats.get("shadow_clip_pct")
+    shadow_points = 0.0
     if shadow_clip is not None:
         require_range(shadow_clip, 0, MAX_CLIP_PERCENT, "shadow clip percentage")
-        score -= min(shadow_clip, 15.0) * 0.3
+        shadow_points = -(min(shadow_clip, 15.0) * 0.3)
+    term("shadow_clip", "image_analysis.shadow_clip_pct", shadow_clip, shadow_points)
 
-    if metadata.get("orientation") == "vertical":
-        score += 1.0
+    orientation = metadata.get("orientation")
+    term("orientation", "metadata.orientation", orientation, 1.0 if orientation == "vertical" else 0.0)
 
-    return round(score, 3)
+    score = 0.0
+    for entry in terms:
+        score += entry["contribution"]
+    return {
+        "version": SCORE_BREAKDOWN_VERSION,
+        "input_provenance": SCORE_INPUT_PROVENANCE,
+        "terms": terms,
+        "total": round(score, 3),
+    }
+
+
+def image_quality_score(item: dict[str, Any]) -> float:
+    return image_quality_breakdown(item)["total"]
 
 
 def require_range(value: Any, minimum: float, maximum: float, label: str) -> float:

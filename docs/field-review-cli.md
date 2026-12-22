@@ -26,9 +26,16 @@ The command prints a JSON summary to stdout:
   "recommended_count": 12,
   "recommended_set": [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
   "adobe_mcp_handoff": "reports/adobe-mcp-handoff.json",
-  "lightroom_completion_claim_allowed": false
+  "lightroom_completion_claim_allowed": false,
+  "ranking_evidence": {"version": "ranking_evidence_v1", "items": ["..."]}
 }
 ```
+
+### Ranking evidence
+
+`ranking_evidence` explains, item by item, the score that `pick_spread` uses. Each item carries `trainer_shot`, `role`, `status`, `eligible`, `recommended`, and a `score` breakdown (`image_quality_breakdown_v1`) with six additive terms: `status`, `tone`, `contrast`, `highlight_clip`, `shadow_clip`, `orientation`. Each term records its `input_field`, the supplied `input_value`, `input_missing`, and its `contribution`. `round(sum(contributions), 3)` equals `total`, the same value as `image_quality_score`.
+
+These inputs are heuristics supplied in the review JSON, not composition evidence derived from pixels. Totals are not a global ranking. Items only compete within their role, and within each shot-order bucket of that role's pool, with ties going to the later shot. So a higher total can lose to a lower one in a different bucket.
 
 ## Input Shape
 
