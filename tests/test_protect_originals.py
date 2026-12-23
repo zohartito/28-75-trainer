@@ -32,7 +32,7 @@ class ProtectOriginalsTests(unittest.TestCase):
         return path
 
     def test_report_does_not_replace_a_photo_or_sidecar_of_any_type(self) -> None:
-        for name in ("a.heic", "a.HEIF", "a.avif", "a.xmp", "a.psd", "a.mov", "a.jxl", "no_extension"):
+        for name in ("a.heic", "a.HEIF", "a.avif", "a.xmp", "a.psd", "a.mov", "a.jxl", "no_extension", "a.HEIC.supplemental-metadata.json"):
             with self.subTest(name=name):
                 photo = self.original(name)
                 with self.assertRaises(ValueError):
