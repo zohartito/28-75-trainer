@@ -251,17 +251,18 @@ def duplicate_items(groups: list[list[str]]) -> str:
 
 
 def refuse_to_replace_original(output_path: Path) -> None:
-    """Allow new files and existing text reports; never a photo, sidecar or other existing file."""
+    """Allow new files and existing text reports; never a photo, a photo's sidecar or another kind of file."""
     suffix = output_path.suffix.lower()
     if suffix in PHOTO_EXTENSIONS:
         raise ValueError(f"Refusing to write report output to an image-like path: {output_path}")
-    if suffix not in TEXT_OUTPUT_EXTENSIONS and output_path.exists():
+    is_sidecar = any(part.lower() in PHOTO_EXTENSIONS for part in output_path.suffixes[:-1])
+    if (is_sidecar or suffix not in TEXT_OUTPUT_EXTENSIONS) and output_path.exists():
         raise ValueError(f"Refusing to replace an existing file that is not a report: {output_path}")
 
 
 def is_same_file(left: Path, right: Path) -> bool:
     """Compare locations through folder aliases, hard links and different capitals."""
-    if str(left.resolve()).casefold() == str(right.resolve()).casefold():
+    if left.resolve() == right.resolve():
         return True
     return left.exists() and right.exists() and left.samefile(right)
 
