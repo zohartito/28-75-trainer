@@ -3,12 +3,15 @@ from __future__ import annotations
 import html
 import json
 import math
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
 from .models import CoachingReport, REPORT_SCHEMA_VERSION, SUPPORTED_IMAGE_EXTENSIONS
 from .safeio import MAX_JSON_BYTES, MAX_REVIEW_FILES, absolute_path, load_json_object, prepare_output_target
 
+PHOTO_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS | {".heic", ".heif", ".hif", ".avif"}
+TEXT_OUTPUT_EXTENSIONS = {".html", ".htm", ".json", ".md", ".txt", ".plist"}
 COMPONENT_LABELS = {
     "volume": "Volume (supported files)",
     "focal_coverage": "Focal Coverage (filename tags)",
@@ -247,10 +250,25 @@ def duplicate_items(groups: list[list[str]]) -> str:
     return "<ul>" + "".join(rendered) + "</ul>"
 
 
+def refuse_to_replace_original(output_path: Path) -> None:
+    """Allow new files and existing text reports; never a photo, sidecar or other existing file."""
+    suffix = output_path.suffix.lower()
+    if suffix in PHOTO_EXTENSIONS:
+        raise ValueError(f"Refusing to write report output to an image-like path: {output_path}")
+    if suffix not in TEXT_OUTPUT_EXTENSIONS and output_path.exists():
+        raise ValueError(f"Refusing to replace an existing file that is not a report: {output_path}")
+
+
+def is_same_file(left: Path, right: Path) -> bool:
+    """Compare locations through folder aliases, hard links and different capitals."""
+    if str(left.resolve()).casefold() == str(right.resolve()).casefold():
+        return True
+    return left.exists() and right.exists() and left.samefile(right)
+
+
 def write_text_output(path: str | Path, content: str) -> None:
     output_path = absolute_path(path)
-    if output_path.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS:
-        raise ValueError(f"Refusing to write report output to an image-like path: {output_path}")
+    refuse_to_replace_original(output_path)
     # Validate the leaf through the retained parent descriptor, then keep that
     # same descriptor through exclusive temporary creation and atomic publish.
     with prepare_output_target(output_path) as target:
@@ -268,16 +286,14 @@ def validate_text_output_path(path: str | Path) -> Path:
         # other supplied symlinked parents are rejected before descriptor I/O.
         if parent.exists() and parent.is_symlink() and parent not in {Path("/var"), Path("/tmp"), Path("/etc")}:
             raise ValueError(f"Refusing to write report output through a symlinked parent: {parent}")
-    if output_path.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS:
-        raise ValueError(f"Refusing to write report output to an image-like path: {output_path}")
+    refuse_to_replace_original(output_path)
     return output_path
 
 
 def validate_distinct_output_paths(*paths: str | Path) -> None:
     for path in paths:
         validate_text_output_path(path)
-    resolved = [absolute_path(path) for path in paths]
-    if len(set(resolved)) != len(resolved):
+    if any(is_same_file(absolute_path(a), absolute_path(b)) for a, b in combinations(paths, 2)):
         raise ValueError("Refusing to write multiple report outputs to the same path.")
 
 
@@ -285,7 +301,7 @@ def validate_report_regeneration_paths(json_report: str | Path, output: str | Pa
     validate_text_output_path(output)
     input_path = absolute_path(json_report)
     output_path = absolute_path(output)
-    if input_path == output_path:
+    if is_same_file(input_path, output_path):
         raise ValueError("Refusing to overwrite the JSON report while regenerating HTML.")
 
 
@@ -293,7 +309,7 @@ def validate_review_output_locations(review_folder: str | Path, *outputs: str | 
     review_root = Path(review_folder).expanduser().resolve()
     for output in outputs:
         output_path = absolute_path(output).resolve()
-        if output_path == review_root or review_root in output_path.parents:
+        if any(is_same_file(review_root, folder) for folder in (output_path, *output_path.parents)):
             raise ValueError("Refusing to write review outputs inside the reviewed folder.")
 
 

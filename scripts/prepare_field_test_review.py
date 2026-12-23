@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 # Keep this standalone helper executable from a source checkout as documented.
@@ -136,17 +137,16 @@ def source_name_sort_key(name: str) -> tuple[str, str]:
 def copy_source_file(source: Path, destination_name: str, *, source_root: ReviewRoot, destination_root: OutputDirectory) -> None:
     """Copy from a no-follow source descriptor to an exclusive destination leaf."""
 
-    try:
-        with open_regular_file(source, max_bytes=MAX_FILE_BYTES, root=source_root) as reader, destination_root.open_exclusive(destination_name) as target:
+    with open_regular_file(source, max_bytes=MAX_FILE_BYTES, root=source_root) as reader, destination_root.open_exclusive(destination_name) as target:
+        # Clean up only past this point: if the exclusive open failed, the file is not ours.
+        try:
             copy_bounded(reader, target, max_bytes=MAX_FILE_BYTES)
             target.flush()
             os.fsync(target.fileno())
-    except Exception:
-        try:
-            destination_root.unlink(destination_name)
-        except FileNotFoundError:
-            pass
-        raise
+        except Exception:
+            with suppress(FileNotFoundError):
+                destination_root.unlink(destination_name)
+            raise
 
 
 if __name__ == "__main__":
